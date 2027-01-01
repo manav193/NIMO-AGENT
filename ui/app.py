@@ -1,7 +1,9 @@
 """Minimal local consent UI. Intentionally product-like, not 'AI themed'."""
 from __future__ import annotations
 
+import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlsplit
 
 CSS="""body{margin:0;background:#f4f1ea;color:#252525;font-family:Inter,system-ui,sans-serif}
 main{max-width:760px;margin:64px auto;padding:0 24px}.card{background:#fff;border:1px solid #ddd7cc;border-radius:14px;padding:28px;margin:16px 0}
@@ -21,11 +23,54 @@ HTML=f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" 
 <div class="row"><span>Model improvement<br><small>Separate permission from personal memory.</small></span><input type="checkbox" aria-label="Model improvement"></div></div>
 <div class="card" id="storage"><h2 class="titleline"><svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16v13H4z"/><path d="M7 7V4h10v3"/></svg>Storage</h2><p>Personal memory is encrypted locally. Encryption keys are kept outside the repository. Raw personal conversations and secrets are not written into NIMO-KNOWLEDGE.</p><button>Save preferences</button> <button>Review stored data</button></div>
 <div class="card" id="web"><h2 class="titleline"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18"/></svg>Web controls</h2><p>Browser automation remains disabled until explicitly enabled and uses host and download policy boundaries.</p></div><div class="muted">Nothing is enabled by this page until the user explicitly chooses it.</div></main></body></html>"""
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        if self.path!="/": self.send_error(404); return
-        body=HTML.encode(); self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8"); self.send_header("Content-Length",str(len(body))); self.end_headers(); self.wfile.write(body)
-    def log_message(self,*args): pass
+HEALTH_BODY = json.dumps({"status": "ok", "service": "nimo-agent"}).encode("utf-8")
 
-def serve(host="127.0.0.1",port=8765):
-    HTTPServer((host,port),Handler).serve_forever()
+
+class Handler(BaseHTTPRequestHandler):
+    def _write_response(
+        self,
+        status: int,
+        content_type: str,
+        body: bytes,
+        *,
+        include_body: bool = True,
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if include_body:
+            self.wfile.write(body)
+
+    def _dispatch(self, *, include_body: bool) -> None:
+        route = urlsplit(self.path).path
+        if route == "/":
+            self._write_response(
+                200,
+                "text/html; charset=utf-8",
+                HTML.encode("utf-8"),
+                include_body=include_body,
+            )
+            return
+        if route == "/health":
+            self._write_response(
+                200,
+                "application/json; charset=utf-8",
+                HEALTH_BODY,
+                include_body=include_body,
+            )
+            return
+        self.send_error(404)
+
+    def do_GET(self):
+        self._dispatch(include_body=True)
+
+    def do_HEAD(self):
+        self._dispatch(include_body=False)
+
+    def log_message(self, *args):
+        pass
+
+
+def serve(host="127.0.0.1", port=8765):
+    HTTPServer((host, port), Handler).serve_forever()
