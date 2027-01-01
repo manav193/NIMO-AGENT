@@ -46,3 +46,7 @@ include = [
   "integrations*", "knowledge*", "learning*", "memory*", "models*",
   "security*", "tools*", "ui*", "voice*"
 ]
+
+[tool.vercel]
+entrypoint = "ui.app:Handler"
+
